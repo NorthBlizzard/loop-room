@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
 <title>Loop Room · 星环 Orbit</title>
 <style>
 :root{--bg:#05060d;--glass:rgba(14,16,30,.58);--glass2:rgba(22,24,44,.72);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.16);--ink:#efeaf6;--mute:#8d8aa3;--warm:#ffb38a;--serif:"Iowan Old Style",Georgia,"Songti SC",serif;--mono:"SF Mono",ui-monospace,Menlo,monospace;color-scheme:dark}
@@ -93,6 +93,77 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
 @media(max-width:720px){#layers{display:none}#bottom{grid-template-columns:1fr;gap:8px}#acts{width:auto;grid-template-columns:repeat(4,1fr)}#scenes{grid-column:1/5}#acts button small{display:none}#insp{left:16px;right:16px;width:auto;top:auto!important;bottom:calc(var(--botH,240px) + 10px);max-height:46vh;overflow:auto}#inspPat{display:none}.card{flex-basis:132px}#moods{gap:3px}.mood{padding:2px 7px}}
 #errbar{position:fixed;left:50%;top:12px;transform:translateX(-50%);z-index:99;max-width:92vw;padding:9px 16px;border-radius:12px;background:#4a1d1d;border:1px solid #ff8a7a;color:#ffd9d2;font-size:12px;display:none}
 #stage2{position:fixed;inset:0;width:100%;height:100%;pointer-events:none}
+#shuffle,#closeInsp {display:none}
+@media (max-width:720px), (orientation:landscape) and (max-height:500px) and (max-width:1000px) {
+ :root {--edge:clamp(10px,3.4vw,18px);--mute:#b0adc0}
+ #stage {width:100%!important;height:100%!important}
+ #top,#bottom,#insp {
+  left:max(var(--edge),env(safe-area-inset-left));right:max(var(--edge),env(safe-area-inset-right))
+ }
+ #top {top:max(8px,env(safe-area-inset-top));display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px 4px}
+ .brand.glass,#transport.glass {background:none;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+ .brand {margin:0;padding:2px 0;gap:8px}
+ .brand b {font-size:clamp(19px,5.6vw,25px)}
+ .brand small {font-size:9px;letter-spacing:.16em}
+ .logo {width:18px;height:18px;flex:none}.logo:after {inset:5px}
+ #transport {grid-area:1/2;margin:0;padding:0;gap:4px}
+ .knob {min-width:39px;min-height:44px;justify-content:center;touch-action:none}
+ .knob output {font-size:16px}.knob span {font-size:8px}
+ #play {margin-left:4px;background:#ffddc9;box-shadow:0 0 18px rgba(255,179,138,.16)}
+ #harmony,#bottom {background:linear-gradient(135deg,rgba(29,28,38,.93),rgba(15,15,24,.93));border:1px solid rgba(255,240,224,.15);border-radius:17px}
+ #harmony {grid-column:1/-1;display:grid;grid-template-columns:minmax(74px,auto) minmax(0,1fr);gap:4px 9px;padding:7px 10px 4px}
+ #chordNow {min-width:0;text-align:left;font-size:clamp(21px,6vw,27px);text-shadow:0 0 14px rgba(255,205,142,.24)}
+ #chordMeta {display:contents}
+ #chordNow {grid-area:1/1;align-self:end}
+ #beats {grid-area:2/1;margin:0 0 2px 2px}
+ #prog {grid-column:2;grid-row:1/3;align-self:center}
+ #beats {gap:4px;justify-content:flex-start;padding-right:2px}#beats i {width:4px;height:4px}
+ #prog,#moods,#tabs,#cards {min-width:0;overflow-x:auto;overscroll-behavior-x:contain;scrollbar-width:none}
+ #prog::-webkit-scrollbar,#moods::-webkit-scrollbar {display:none}
+ #prog {justify-content:flex-start;gap:3px}
+ .slot {flex:1 0 29px;min-width:29px;height:29px;padding:2px 3px;white-space:nowrap;border-color:transparent}
+ .slot.add {border-color:var(--line2)}
+ #moods {grid-column:1/-1;display:flex;flex-wrap:nowrap;border-top:1px solid var(--line);gap:2px;padding-top:3px}
+ .mood {flex:1 0 auto;min-width:38px;min-height:32px;padding:3px 6px;border:1px solid transparent;white-space:nowrap;color:var(--mute)}
+ .mood.on {color:#ffe0c9;border-color:rgba(255,179,138,.37);background:rgba(255,179,138,.10)}
+ #bottom {bottom:max(8px,env(safe-area-inset-bottom));display:block;overflow:hidden;pointer-events:auto;box-shadow:0 8px 32px #08081166}
+ #dock,#acts {background:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+ #dock {display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:5px 7px;padding:5px 9px 9px}
+ #tabs {margin:0;gap:0}.tab {white-space:nowrap;padding:3px 7px;min-height:32px}
+ #tabs .sp,#tabs .batch {display:none}
+ #shuffle {display:block;min-height:34px;padding:2px 5px 2px 9px;border:0;border-left:1px solid var(--line2);border-radius:0;color:var(--warm);font-size:11px;white-space:nowrap}
+ #cards {grid-column:1/-1;gap:6px;padding:0;scroll-snap-type:x proximity}
+ .card {flex-basis:clamp(118px,35vw,155px);min-height:53px;padding:6px 7px;gap:6px;border-radius:10px;scroll-snap-align:start;background:rgba(255,255,255,.035)}
+ .card>div {min-width:0}.card canvas {width:33px;height:33px}.card b,.card small {max-width:100%}
+ #perf {display:block}#acts {width:100%;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px 9px;border-top:1px solid var(--line2)}
+ #acts button {min-width:0;min-height:35px;white-space:nowrap;padding:4px 2px;justify-content:center;font-size:clamp(10px,3vw,12px)}
+ #build {background:rgba(255,179,138,.09);color:#ffcfb0}
+ #acts .scene {min-height:30px;border-color:transparent}#acts .scene.full {border-color:rgba(255,179,138,.35)}
+ #scenes {gap:3px}#scenes span {font-size:10px;letter-spacing:.03em;margin-right:5px}
+ #insp {background:rgba(24,23,34,.97);z-index:3}
+ #insp h3 {padding-right:35px}
+ #closeInsp {display:grid;place-items:center;position:absolute;right:8px;top:8px;width:36px;height:36px;padding:0;font-size:20px;color:var(--mute)}
+ #intro {padding:0 20px;background:radial-gradient(ellipse at center,rgba(8,8,18,.68),rgba(5,6,13,.95))}
+ #intro h1 {font-size:clamp(48px,15vw,82px)}#intro p {max-width:30em;text-wrap:pretty}
+ #audioHint .keyboard {display:none}
+ #toast,#toast.show {top:auto;bottom:calc(var(--botH,200px) + 1px);max-width:88vw;width:max-content;text-align:center}
+}
+@media (orientation:landscape) and (max-height:500px) and (max-width:1000px) {
+ #top {grid-template-columns:auto minmax(0,1fr) auto}
+ #harmony {grid-column:2;grid-row:1}
+ #transport {grid-column:3}
+ #bottom {display:grid;grid-template-columns:minmax(0,1fr) minmax(220px,.62fr);align-items:center;gap:0}
+ #acts {border-top:0;border-left:1px solid var(--line2)}
+ #dock {padding:3px 8px 5px}
+ #layers,#xy,#inspPat {display:none}
+ #acts button small {display:none}
+ #scenes {grid-column:1/-1}
+ #insp {top:auto!important;bottom:calc(var(--botH,110px) + 4px);max-height:55dvh;overflow:auto}
+}
+@media (orientation:landscape) and (max-height:500px) and (max-width:680px) {
+ .brand .logo,.brand small,.brand br {display:none}.brand b {font-size:17px}
+ #top {gap:5px}.knob {min-width:31px}
+}
 </style></head><body>
 <canvas id="stage"></canvas>
 <div id="flash"></div><div id="dropHint">放进星环 · 下一小节入场</div>
@@ -113,7 +184,7 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
 <aside id="insp" class="glass"></aside>
 <div class="keys"><kbd>空格</kbd> 播放 · <kbd>B</kbd> 推进 · <kbd>K</kbd> 抽离 · <kbd>R</kbd> 骰子 · <kbd>1-4</kbd> 场景</div>
 <footer id="bottom">
- <section id="dock" class="glass"><div id="tabs"></div><div id="cards"></div></section>
+ <section id="dock" class="glass"><div id="tabs"></div><button id="shuffle" type="button">换一批 ↻</button><div id="cards"></div></section>
  <div id="perf">
   <div id="acts" class="glass">
    <button id="build" title="B">推进 ↗<small>BUILD → DROP</small></button>
@@ -126,7 +197,7 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
  </div>
 </footer>
 <div id="tip"></div><div id="toast"></div>
-<div id="intro"><h1>Loop Room</h1><p>每一条循环都是一圈星轨。把唱片拖进星环，它会在下一小节准时入轨；<br>和弦在中心燃烧，所有声部自动跟随它变色、变调。</p><button id="go">▶ 进入星环</button><p id="audioHint" role="status" style="font-size:11px">建议佩戴耳机 · <kbd>空格</kbd> 播放 / 暂停</p></div>
+<div id="intro"><h1>Loop Room</h1><p>每一条循环都是一圈星轨。点选唱片或把它拖进星环，它会在下一小节准时入轨；<br>和弦在中心燃烧，所有声部自动跟随它变色、变调。</p><button id="go">▶ 进入星环</button><p id="audioHint" role="status" style="font-size:11px">建议佩戴耳机<span class="keyboard"> · <kbd>空格</kbd> 播放 / 暂停</span></p></div>
 <script>(function(){function show(m){var b=document.getElementById('errbar');if(!b){b=document.createElement('div');b.id='errbar';document.body.appendChild(b)}b.textContent='⚠ 页面脚本出错：'+m+'（截图发我即可定位）';b.style.display='block'}addEventListener('error',function(e){show(e.message||String(e))});addEventListener('unhandledrejection',function(e){show(String(e.reason&&e.reason.message||e.reason))})})();</script>
 <script>
 /*! For license information please see Tone.js.LICENSE.txt */
@@ -4376,7 +4447,7 @@ const cv=$('stage');let renderer=null,GL=true;
 try{renderer=new THREE.WebGLRenderer({canvas:cv,antialias:true,powerPreference:'high-performance'});renderer.setPixelRatio(Math.min(devicePixelRatio,2));renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=.95}catch(err){GL=false;console.warn('WebGL 不可用，切换 2D 渲染',err)}
 const c2=GL?null:Object.assign(document.createElement('canvas'),{id:'stage2'});if(c2)cv.after(c2);
 const scene=new THREE.Scene(),BG=new THREE.Color('#05060d');scene.background=BG.clone();scene.fog=new THREE.FogExp2(BG.getHex(),.022);
-const camera=new THREE.PerspectiveCamera(42,1,.1,500);camera.position.set(0,6.2,14.5);
+const camera=new THREE.PerspectiveCamera(42,1,.1,500);camera.position.set(0,innerWidth<=720?10:6.2,14.5);
 const controls=new OrbitControls(camera,cv);Object.assign(controls,{enableDamping:true,dampingFactor:.06,autoRotate:true,autoRotateSpeed:.35,enablePan:false,enableZoom:false,maxPolarAngle:1.5,rotateSpeed:.6});
 let composer=null,bloom={strength:0,radius:0};
 if(GL){composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));bloom=new UnrealBloomPass(new THREE.Vector2(1,1),.7,.45,.16);composer.addPass(bloom);composer.addPass(new OutputPass())}
@@ -4503,7 +4574,7 @@ function frame(){
  bloom.strength=.68+bp*.8+UI.space*.35;bloom.radius=.42+UI.space*.25;
  VIS.pulse*=Math.pow(.02,dt);coreU.pulse.value=Math.min(1.6,VIS.pulse+bp*.6);coreU.t.value=t*(1+bp*3);
  coreU.cA.value.lerp(chordCol[0],.04);coreU.cB.value.lerp(chordCol[1],.04);halo.material.color.copy(coreU.cB.value);halo.material.opacity=.2+VIS.pulse*.14;halo.scale.setScalar(4.2+VIS.pulse*1.6+bp*2.5);
- const bgT=new THREE.Color().setHSL(md().hue,.55,.028+UI.padLP*.02);scene.background.lerp(bgT,.02);scene.fog.color.copy(scene.background);scene.fog.density=.022+UI.padLP*.03;
+ const bgT=new THREE.Color().setHSL(md().hue,innerWidth<=720?.32:.55,(innerWidth<=720?.010:.028)+UI.padLP*.02);scene.background.lerp(bgT,.02);scene.fog.color.copy(scene.background);scene.fog.density=.022+UI.padLP*.03;
  disc.rotation.y=-pos/64*Math.PI*2*.25;stars.rotation.y=t*.004;
  layoutRings();if(VIEW.frame++%10===0)fitView();applyView();
  for(const [l,R] of VIS.rings){
@@ -4553,12 +4624,13 @@ UI.layers=()=>{
 UI.select=l=>{UI.sel=l;UI.layers();UI.inspect()};
 UI.inspect=()=>{const el=$('insp'),l=UI.sel;if(!l||l.leaving){el.classList.remove('show');return}
  const F=FAM[l.fi],mel=l.fi>=4;UI.insLive=l.live;el.style.setProperty('--c',F.c);el.classList.add('show');
- el.innerHTML='<div class="fam">'+F.en+' · '+F.name+'</div><h3></h3><p></p><canvas id="inspPat"></canvas>'+
+ el.innerHTML='<button id="closeInsp" type="button" aria-label="关闭音轨面板">×</button><div class="fam">'+F.en+' · '+F.name+'</div><h3></h3><p></p><canvas id="inspPat"></canvas>'+
  '<label class="sl">音量<input id="iv" type="range" min="0" max="100"></label>'+
  '<div class="row2"><button id="im">'+(l.muted?'取消静音':'静音')+'</button><button id="is">'+(l.solo?'取消独奏':'独奏')+'</button>'+
  '<button id="ivar">变奏 ⟳</button><button id="ityp">换种玩法 ⇄</button>'+(mel?'<button id="idn">八度 ↓</button><button id="iup">八度 ↑</button>':'')+
  '<button id="irm" style="grid-column:1/3;color:#ff9b8a">移出星环</button></div>';
  el.querySelector('h3').textContent=l.adj+' · '+l.name;el.querySelector('p').textContent=(l.live?'正在运行':'等待下一小节入轨')+' · '+l.tags.bars+' 小节 · 每小节 '+l.tags.strikesPerBar+' 次触发 · 种子 #'+l.seed+(l.oct?' · 八度 '+(l.oct>0?'+':'')+l.oct:'');
+ $('closeInsp').onclick=()=>UI.select(null);
  const iv=$('iv');iv.value=Math.round(l.vol*100);iv.oninput=()=>{l.vol=iv.value/100;applyGains()};
  $('im').onclick=()=>{l.muted=!l.muted;applyGains();UI.layers();UI.inspect()};$('is').onclick=()=>{l.solo=!l.solo;applyGains();UI.layers();UI.inspect()};
  $('ivar').onclick=()=>swapTrack(l.id,'variation');
@@ -4569,9 +4641,11 @@ UI.inspect=()=>{const el=$('insp'),l=UI.sel;if(!l||l.leaving){el.classList.remov
 function cardLoops(){if(UI.filter<0)return FAM.map((_,fi)=>makeLoop(fi,(UI.seedBase+fi*97)%100000));
  return Array.from({length:12},(_,i)=>makeLoop(UI.filter,(UI.seedBase+i*131)%100000,i%GEN[FAM[UI.filter].id].length))}
 const same=(a,b)=>a.fi===b.fi&&a.seed===b.seed&&a.vi===b.vi;
+function shuffleCards(){UI.seedBase=rnd();UI.cards();$('cards').scrollLeft=0}
+$('shuffle').onclick=shuffleCards;
 UI.cards=()=>{
- const tabs=$('tabs');tabs.replaceChildren();[{name:'全部',c:'#fff'},...FAM].forEach((f,i)=>{const b=document.createElement('button');b.className='tab'+(UI.filter===i-1?' on':'');b.style.setProperty('--c',f.c);b.innerHTML=(i?'<i></i>':'')+f.name;b.onclick=()=>{UI.filter=i-1;UI.cards()};tabs.append(b)});
- const sp=document.createElement('span');sp.className='sp';const nx=document.createElement('button');nx.className='tab';nx.style.color='var(--warm)';nx.textContent='换一批 ↻';nx.onclick=()=>{UI.seedBase=rnd();UI.cards()};tabs.append(sp,nx);
+ const tabs=$('tabs');tabs.replaceChildren();[{name:'全部',c:'#fff'},...FAM].forEach((f,i)=>{const b=document.createElement('button');b.className='tab'+(UI.filter===i-1?' on':'');b.style.setProperty('--c',f.c);b.innerHTML=(i?'<i></i>':'')+f.name;b.onclick=()=>{UI.filter=i-1;UI.cards();$('cards').scrollLeft=0};tabs.append(b)});
+ const sp=document.createElement('span');sp.className='sp';const nx=document.createElement('button');nx.className='tab batch';nx.style.color='var(--warm)';nx.textContent='换一批 ↻';nx.onclick=shuffleCards;tabs.append(sp,nx);
  const box=$('cards');box.replaceChildren();
  for(const l of cardLoops()){const b=document.createElement('button');b.className='card';b.style.setProperty('--c',FAM[l.fi].c);b.draggable=true;
   if(layers.some(x=>!x.leaving&&same(x,l)))b.classList.add('in');
@@ -4590,7 +4664,9 @@ UI.harmony=()=>{const bar=T.step>>4,c=chordAt(Math.max(0,(T.playing?T.step-1:T.s
  const pr=$('prog');pr.replaceChildren();H.prog.forEach((d,i)=>{const b=document.createElement('button');b.className='slot'+(i===cur?' cur':'');b.textContent=makeChord(d).roman;b.title='点击换和弦 · 右键删除';
   b.onclick=()=>{H.prog[i]=(d+1)%7;UI.harmony()};b.oncontextmenu=e=>{e.preventDefault();if(H.prog.length>2){H.prog.splice(i,1);UI.harmony()}};pr.append(b)});
  if(H.prog.length<8){const a=document.createElement('button');a.className='slot add';a.textContent='+';a.title='追加一个和弦';a.onclick=()=>{H.prog.push((H.prog.at(-1)+3)%7);UI.harmony()};pr.append(a)}
- const ms=$('moods');ms.replaceChildren();MOODS.forEach((m,i)=>{const b=document.createElement('button');b.className='mood'+(i===H.mood?' on':'')+(i===H.queued?' q':'');b.textContent=m.name;b.title=NOTE[m.key]+' '+m.mode+' · '+m.bpm+' BPM';b.onclick=()=>{setMood(i);if(T.playing)toast('下一小节转入「'+m.name+'」')};ms.append(b)})};
+ const ms=$('moods');
+ if(!ms.children.length)MOODS.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.name;b.title=NOTE[m.key]+' '+m.mode+' · '+m.bpm+' BPM';b.onclick=()=>{setMood(i);if(T.playing)toast('下一小节转入「'+m.name+'」')};ms.append(b)});
+ Array.from(ms.children).forEach((b,i)=>{b.className='mood'+(i===H.mood?' on':'')+(i===H.queued?' q':'');b.setAttribute('aria-pressed',String(i===H.mood))})};
 function onStep(step,bar,s16,c){const bs=$('beats').children;for(let k=0;k<4;k++)bs[k].classList.toggle('on',k===(s16>>2));if(s16===0){VIS.chord(c);UI.harmony();UI.scenes()}}
 // —— 旋钮 ——
 function knob(id,out,min,max,set,sens){const k=$(id),o=$(out);k.onpointerdown=e=>{k.setPointerCapture(e.pointerId);const y0=e.clientY,v0=+o.value;k.onpointermove=ev=>{const v=Math.round(Math.max(min,Math.min(max,v0+(y0-ev.clientY)*sens)));o.value=v;set(v)}};k.onpointerup=()=>k.onpointermove=null}
