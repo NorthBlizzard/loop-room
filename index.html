@@ -126,7 +126,7 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
  </div>
 </footer>
 <div id="tip"></div><div id="toast"></div>
-<div id="intro"><h1>Loop Room</h1><p>每一条循环都是一圈星轨。把唱片拖进星环，它会在下一小节准时入轨；<br>和弦在中心燃烧，所有声部自动跟随它变色、变调。</p><button id="go">▶ 进入星环</button><p style="font-size:11px">建议佩戴耳机 · <kbd>空格</kbd> 播放 / 暂停</p></div>
+<div id="intro"><h1>Loop Room</h1><p>每一条循环都是一圈星轨。把唱片拖进星环，它会在下一小节准时入轨；<br>和弦在中心燃烧，所有声部自动跟随它变色、变调。</p><button id="go">▶ 进入星环</button><p id="audioHint" role="status" style="font-size:11px">建议佩戴耳机 · <kbd>空格</kbd> 播放 / 暂停</p></div>
 <script>(function(){function show(m){var b=document.getElementById('errbar');if(!b){b=document.createElement('div');b.id='errbar';document.body.appendChild(b)}b.textContent='⚠ 页面脚本出错：'+m+'（截图发我即可定位）';b.style.display='block'}addEventListener('error',function(e){show(e.message||String(e))});addEventListener('unhandledrejection',function(e){show(String(e.reason&&e.reason.message||e.reason))})})();</script>
 <script>
 /*! For license information please see Tone.js.LICENSE.txt */
@@ -4145,8 +4145,9 @@ function initAudio(){
  A.roll=new Tone.NoiseSynth({envelope:{attack:.001,decay:.1,sustain:0}});A.rollF=new Tone.Filter({frequency:1900,type:'bandpass',Q:1});A.roll.chain(A.rollF,new Tone.Gain(.5),A.comp);
  A.crash=new Tone.NoiseSynth({envelope:{attack:.002,decay:1.8,sustain:0}});A.crash.chain(new Tone.Filter(5000,'highpass'),new Tone.Gain(.18),A.comp);A.crash.connect(A.revSend);
  Tone.Transport.bpm.value=Number($('bpmOut').value);Tone.Transport.swingSubdivision='16n';Tone.Transport.swing=+$('swingOut').value/100;
+ for(const l of layers)if(!l.voice)l.voice=makeVoice(l);
  Tone.Transport.scheduleRepeat(tick,'16n',0);
- A.ready=true;for(const l of layers)if(!l.voice)l.voice=makeVoice(l);
+ A.ready=true;
 }
 const env=(a,d,s,r)=>({attack:a,decay:d,sustain:s,release:r});
 const midi=m=>Tone.Frequency(m,'midi').toFrequency();
@@ -4625,23 +4626,62 @@ cv.addEventListener('wheel',e=>{const l=UI.hover;e.preventDefault();if(!l){VIEW.
 UI.tickFrame=()=>{const pos=T.playing&&A.ready?Tone.Transport.getTicksAtTime(Tone.immediate())/(Tone.Transport.PPQ/4):T.step;
  for(const [l,c] of UI.rows)glyph(c,l);const ic=$('inspPat');if(ic&&UI.sel)glyph(ic,UI.sel,{big:true,phase:T.playing?(((pos-(UI.sel.start||0))%UI.sel.L)+UI.sel.L)%UI.sel.L/UI.sel.L:null})};
 // —— 走带 ——
-let transportBusy=false,transportStarted=false;
+let transportBusy=false,transportStarted=false,observedContext=null,audioInitFailed=false;
+function syncPlayButton(){
+ const active=T.playing&&observedContext?.state==='running';
+ $('play').textContent=active?'❚❚':'▶';
+ $('play').setAttribute('aria-label',active?'暂停':'播放');
+}
+function resumeFromGesture(context){
+ // Playback routes synthesized music like other media on browsers with Audio Session support.
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch{}
+ const resumed=context.resume(); // Request activation inside the tap, before any await.
+ // Start a one-frame silent source in the same gesture for touch WebViews.
+ let pulse,timer;
+ if(context.state!=='running'){
+  const raw=context.rawContext;
+  try{
+   pulse=raw.createBufferSource();pulse.buffer=raw.createBuffer(1,1,raw.sampleRate);
+   pulse.connect(raw.destination);pulse.start();
+  }catch{pulse?.disconnect();pulse=null}
+ }
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(new Error('Audio activation timed out')),4500)});
+ return Promise.race([resumed,timeout]).finally(()=>{clearTimeout(timer);pulse?.disconnect()});
+}
 async function togglePlay(){
- if(transportBusy)return;transportBusy=true;
+ if(transportBusy)return;
+ if(audioInitFailed){location.reload();return}
+ transportBusy=true;
+ const intro=$('intro'),go=$('go'),hint=$('audioHint');
  try{
-  if(!A.ready){await Tone.start();initAudio();applyGains(.01)}
-  if(T.playing){
-   await Tone.context.rawContext.suspend();T.playing=false
-  }else{
-   await Tone.start();
-   if(!transportStarted){Tone.Transport.start('+0.08');transportStarted=true}
-   T.playing=true
+  if(!window.Tone||!(window.AudioContext||window.webkitAudioContext)){
+   if(hint)hint.textContent='当前浏览器未提供网页音频，请用系统浏览器打开。';
+   return;
   }
-  $('play').textContent=T.playing?'❚❚':'▶'
- }finally{transportBusy=false}
+  const context=Tone.getContext();
+  if(context!==observedContext){observedContext=context;context.on('statechange',syncPlayButton)}
+  if(T.playing&&context.state==='running'){
+   await context.rawContext.suspend();T.playing=false;
+  }else{
+   if(go)go.textContent='正在开启声音…';
+   await resumeFromGesture(context);
+   if(context.state!=='running')throw new Error('Audio context is '+context.state);
+   if(!A.ready){
+    try{initAudio();applyGains(.01)}catch(error){audioInitFailed=true;throw error}
+   }
+   if(!transportStarted){Tone.Transport.start('+0.08');transportStarted=true}
+   T.playing=true;
+   if(intro){intro.remove();toast('试着把下方的唱片拖进星环 ✦')}
+  }
+ }catch(error){
+  console.warn('Loop Room audio',error);
+  const message=audioInitFailed?'音频引擎未能启动，点按钮重新载入。':'浏览器尚未开启声音，请再点一次播放。';
+  if(hint)hint.textContent=message;else toast(message);
+  if(go)go.textContent=audioInitFailed?'重新载入':'▶ 再次开启声音';
+ }finally{transportBusy=false;syncPlayButton()}
 }
 $('play').onclick=togglePlay;
-$('go').onclick=async()=>{$('intro').style.opacity=0;setTimeout(()=>$('intro')?.remove(),900);await togglePlay();toast('试着把下方的唱片拖进星环 ✦')};
+$('go').onclick=togglePlay;
 $('build').onclick=()=>T.playing?startBuild():toast('先开始演奏');$('brk').onclick=toggleBreak;
 $('auto').onclick=()=>{T.auto=!T.auto;$('auto').classList.toggle('on',T.auto);toast(T.auto?'自动漫游开启 · 每 8 小节星环会自己演化':'自动漫游关闭')};
 function dice(){const cnt=FAM.map((_,f)=>layers.filter(l=>l.fi===f&&!l.leaving).length),min=Math.min(...cnt),opts=FAM.map((_,f)=>f).filter(f=>cnt[f]===min),fi=pick(Math.random,opts);
