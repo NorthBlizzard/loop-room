@@ -1,0 +1,34 @@
+{
+  "name": "dsh-loop-room",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Loop Room arrangement tools for DeepSeek Harness",
+  "keywords": [
+    "dsh-plugin",
+    "deepseek-harness",
+    "music"
+  ],
+  "engines": {
+    "node": ">=24.9",
+    "dsh": ">=0.2.2-rc.5 <0.3"
+  },
+  "exports": {
+    ".": "./harness/plugin.js"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    }
+  },
+  "scripts": {
+    "start": "node server/main.js",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "@deepseek-ai/cordis": "4.1.0",
+    "@deepseek-ai/dsh-system-prompt": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tool-executor-native": "0.2.2-rc.5",
+    "@deepseek-ai/dsh-tools": "0.2.2-rc.5"
+  }
+}

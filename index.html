@@ -183,6 +183,12 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
  #coach h2{font-size:17px;margin:3px 0}#coach p{margin-bottom:6px;font-size:12px}
  .fill-choice{min-height:25px}
 }
+.commandRow{grid-column:1/-1;display:flex;gap:6px;align-items:center}.commandRow .fill-choice{flex:1;gap:3px}
+#acts #commandOpen{min-height:28px;padding:4px 7px;color:var(--warm);white-space:nowrap}
+#commandPanel{z-index:10;position:fixed;right:max(16px,env(safe-area-inset-right));top:var(--coachTop,96px);width:min(330px,calc(100vw - 32px));padding:16px;background:rgba(25,23,34,.98);max-height:68dvh;overflow:auto}
+#commandForm label{display:block;margin:12px 0 6px}#mixCommand{width:100%;border:1px solid var(--line2);border-radius:8px;padding:9px;background:#14131c;color:var(--ink);font:inherit}
+#commandExamples{display:flex;flex-wrap:wrap;gap:4px;margin:8px 0}#commandExamples button{font-size:11px;padding:5px}
+#commandSend{color:#251b1c;background:#ffd9c3}#commandStatus{margin:7px 0 0;color:#c9c2d4}#commandStatus:empty{display:none}
 </style></head><body>
 <canvas id="stage"></canvas>
 <div id="flash"></div><div id="dropHint">放进星环 · 下一小节入场</div>
@@ -210,12 +216,21 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
    <button id="brk" title="K">抽离 ◌<small>BREAKDOWN</small></button>
    <button id="auto">自动漫游 ∞<small>AUTOPILOT</small></button>
    <button id="dice" title="R">灵感骰子 ⚄<small>ADD A LAYER</small></button>
-   <label class="fill-choice">推进方式<select id="fillStyle"><option value="cycle">轮换</option></select></label>
+   <div class="commandRow"><button id="commandOpen" type="button" aria-controls="commandPanel">指令台</button><label class="fill-choice">推进方式<select id="fillStyle"><option value="cycle">轮换</option></select></label></div>
    <div id="scenes"><span>场景</span></div>
   </div>
   <div id="xy" class="glass"><div class="lab"><span>FX · 空间</span><span id="xyv">原声</span></div><div id="pad"><div id="puck"></div></div><div class="lab"><span>◀ 低沉</span><span>轻薄 ▶</span></div></div>
  </div>
 </footer>
+<aside id="commandPanel" class="glass" aria-label="音乐指令台" hidden>
+ <div class="lessonBar"><strong>音乐指令台</strong><span id="commandMode"></span><button id="commandClose" type="button">收起</button></div>
+ <form id="commandForm"><label for="mixCommand">你想怎么改这段音乐？</label>
+ <input id="mixCommand" type="text" maxlength="500" placeholder="镲片密一点，旋律别动" autocomplete="off">
+ <div id="commandExamples"><button type="button">镲片密一点</button><button type="button">通鼓对答推进</button><button type="button">还原上次换轨</button></div>
+ <button id="commandSend" type="submit" disabled>执行指令</button></form>
+ <p id="commandStatus" role="status"></p>
+</aside>
+<script src="./music-console.js"></script>
 <aside id="coach" class="glass" aria-label="入门练习" hidden>
  <div class="lessonBar"><span>入门练习</span><button id="leaveLesson" type="button">退出练习</button></div>
  <div aria-live="polite"><h2 id="lessonTitle"></h2><p id="lessonDetail"></p></div>
@@ -4209,13 +4224,13 @@ function motif(R,dens){
  if(last>=0)s[last].len=Math.max(4,32-last);return s;
 }
 let UID=1;
-function makeLoop(fi,seed,vi){
+function makeLoop(fi,seed,vi,allocateId=true){
  const R=rng(seed*7919+fi*104729),vars=GEN[FAM[fi].id];
  // Variant selection has its own stream; an explicit variant reconstructs the same content.
  const variantRng=rng(seed*7919+fi*104729);
  vi=vi??Math.floor(variantRng()*vars.length);const v=vars[vi%vars.length];
  const steps=v.g(R);
- return {id:UID++,fi,seed,vi:vi%vars.length,name:v.n,adj:ADJ[seed%ADJ.length],steps,L:steps.length,preset:v.p||FAM[fi].id,
+ return {id:allocateId?UID++:0,fi,seed,vi:vi%vars.length,name:v.n,adj:ADJ[seed%ADJ.length],steps,L:steps.length,preset:v.p||FAM[fi].id,
   tags:{family:FAM[fi].id,pattern:v.n,preset:v.p||FAM[fi].id,bars:steps.length/16,
    hitsPerBar:steps.filter(Boolean).length*16/steps.length,
    strikesPerBar:steps.reduce((n,e)=>n+(e?(e.r||1):0),0)*16/steps.length,
@@ -4337,8 +4352,8 @@ const fills=[
 ];
 for(const f of fills)$('fillStyle').add(new Option(f.name,f.id));
 let fillBag=[],lastFill=null;
-function nextFill(){
- const selected=fills.find(f=>f.id===$('fillStyle').value);
+function nextFill(style=$('fillStyle').value){
+ const selected=fills.find(f=>f.id===style);
  if(selected){lastFill=selected;fillBag=[];return selected}
  if(!fillBag.length){
   fillBag=fills.slice();
@@ -4483,9 +4498,9 @@ function playLanding(step,time,chord,sx){
  const hit={v:kick?.92:(.55-.018*k),len:1};
  l.voice.play(hit,time,chord,i,sx);Tone.Draw.schedule(()=>VIS.hit(l,i,hit),time)
 }
-function startBuild(){
+function startBuild(style){
  if(T.build||T.ops.has('build')||!T.playing)return;
- const fill=nextFill();
+ const fill=nextFill(style);
  $('build').classList.add('on');toast(fill.name+' · 下一小节开始推进');
  queue((tm,bar)=>{T.build={bar,cut:false,fill};
   A.hp.frequency.setValueAtTime(UI.padHP,tm);A.rG.gain.setValueAtTime(0,tm);A.rF.frequency.setValueAtTime(250,tm)
@@ -4739,7 +4754,7 @@ UI.harmony=()=>{const bar=T.step>>4,c=chordAt(Math.max(0,(T.playing?T.step-1:T.s
  const ms=$('moods');
  if(!ms.children.length)MOODS.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.name;b.title=NOTE[m.key]+' '+m.mode+' · '+m.bpm+' BPM';b.onclick=()=>{setMood(i);if(T.playing)toast('下一小节转入「'+m.name+'」')};ms.append(b)});
  Array.from(ms.children).forEach((b,i)=>{b.className='mood'+(i===H.mood?' on':'')+(i===H.queued?' q':'');b.setAttribute('aria-pressed',String(i===H.mood))})};
-function onStep(step,bar,s16,c){const bs=$('beats').children;for(let k=0;k<4;k++)bs[k].classList.toggle('on',k===(s16>>2));if(s16===0){VIS.chord(c);UI.harmony();UI.scenes();guideBeat()}}
+function onStep(step,bar,s16,c){const bs=$('beats').children;for(let k=0;k<4;k++)bs[k].classList.toggle('on',k===(s16>>2));if(s16===0){VIS.chord(c);UI.harmony();UI.scenes();guideBeat();settleAssistant()}}
 // —— 旋钮 ——
 function knob(id,out,min,max,set,sens){const k=$(id),o=$(out);k.onpointerdown=e=>{k.setPointerCapture(e.pointerId);const y0=e.clientY,v0=+o.value;k.onpointermove=ev=>{const v=Math.round(Math.max(min,Math.min(max,v0+(y0-ev.clientY)*sens)));o.value=v;set(v)}};k.onpointerup=()=>k.onpointermove=null}
 $('bpmOut').value=md().bpm;$('swingOut').value=18;
@@ -4855,7 +4870,7 @@ function openLesson(){
  lesson={stage:'start'};$('coach').hidden=false;
  const hat=layers.find(l=>l.fi===2&&!l.leaving&&!l.pendingLoop&&l.vol>0&&audible(l));
  if(!hat){guideBuildStep();return}
- const denser=GEN.hat.map((_,i)=>makeLoop(2,hat.seed,i))
+ const denser=drumVariants(hat)
   .filter(l=>l.tags.strikesPerBar>hat.tags.strikesPerBar)
   .sort((a,b)=>b.tags.strikesPerBar-a.tags.strikesPerBar)[0];
  if(!denser){guideBuildStep();return}
@@ -4903,6 +4918,76 @@ $('learn').onclick=async()=>{
  await togglePlay();
  if(T.playing&&!$('intro'))openLesson()
 };
+
+// A tab owns its own performance. Only send discrete musical state to the planner.
+let assistantUndo=null,assistantPending=null;
+function drumVariants(track){
+ return GEN[FAM[track.fi].id].map((_,vi)=>makeLoop(track.fi,track.seed,vi,false));
+}
+function musicSnapshot(){
+ const drums=layers.filter(l=>l.fi<4).map(l=>({
+  id:l.id,family:FAM[l.fi].id,seed:l.seed,vi:l.vi,
+  editable:!l.pendingLoop&&!l.leaving&&l.vol>0&&audible(l),
+  variants:drumVariants(l).map(v=>({vi:v.vi,strikes:v.tags.strikesPerBar}))
+ }));
+ const last=assistantUndo?.next;
+ return {version:1,playing:T.playing&&observedContext?.state==='running',building:!!T.build||T.ops.has('build'),
+  selected:UI.sel?.id||0,undoId:last&&layers.includes(last)&&!last.pendingLoop&&!last.leaving?last.id:0,drums};
+}
+function applyMusicPlan(plan){
+ if(plan?.version!==1)throw new Error('指令协议版本不匹配');
+ if(plan.op==='build'){
+  if(plan.style!=='cycle'&&!fills.some(f=>f.id===plan.style))throw new Error('未知推进方式');
+  const fill=startBuild(plan.style);
+  if(!fill)throw new Error('此时无法推进');
+  return fill.name+'已排入下一小节。';
+ }
+ const old=layers.find(l=>l.id===plan.id);
+ if(!old||old.fi>=4||old.leaving||old.pendingLoop)throw new Error('目标声部已变化');
+ let next;
+ if(plan.op==='undo'&&assistantUndo?.next===old){
+  next=makeLoop(old.fi,assistantUndo.seed,assistantUndo.vi);
+ }else if(plan.op==='swap'&&old.seed===plan.seed&&old.vi===plan.from&&old.vol>0&&audible(old)
+  &&Number.isInteger(plan.to)&&plan.to>=0&&plan.to<GEN[FAM[old.fi].id].length&&plan.to!==old.vi){
+  next=makeLoop(old.fi,old.seed,plan.to);
+ }else throw new Error('当前声部无法执行这条指令');
+ if(!replaceLayer(old,next))throw new Error('换轨未能排队');
+ assistantUndo=plan.op==='swap'?{next,vi:old.vi,seed:old.seed}:null;
+ assistantPending=next;
+ return FAM[old.fi].name+'「'+next.name+'」等待下一小节入场。';
+}
+function settleAssistant(){
+ if(!assistantPending)return;
+ const track=layers.find(l=>l.id===assistantPending.id);
+ if(track?.pendingLoop===assistantPending)return;
+ const msg=track===assistantPending?'已入拍 · '+track.name:'刚才的换轨已被其他操作替换';
+ assistantPending=null;
+ const status=$('commandStatus');
+ if(status.textContent.includes('等待下一小节'))status.textContent=msg;
+}
+// The same handoff works for the console and a trusted host embedding this tab.
+let lastCapture=null;
+const musicClient=Object.freeze({
+ capture(){
+  const snapshot=musicSnapshot(),ticket=crypto.randomUUID();
+  lastCapture={ticket,state:JSON.stringify(snapshot),layers:layers.slice()};
+  return {ticket,snapshot};
+ },
+ commit(ticket,plan){
+  const capture=lastCapture;
+  if(!capture||capture.ticket!==ticket)throw new Error('指令已过期，请重新读取现场。');
+  lastCapture=null;
+  if(!musicSnapshot().playing||capture.state!==JSON.stringify(musicSnapshot())
+    ||layers.length!==capture.layers.length||layers.some((layer,i)=>layer!==capture.layers[i]))
+   throw new Error('编排已变化，请重新发送。');
+  return applyMusicPlan(plan);
+ }
+});
+if(window.mountMusicConsole){
+ window.loopRoomMusic=musicClient;
+ window.mountMusicConsole(musicClient);
+}
+else $('commandOpen').hidden=true;
 
 // —— 开场编排 ——
 [[0,1],[1,1],[2,0],[4,0],[5,2],[8,2]].forEach(([fi,vi],k)=>addLayer(makeLoop(fi,1000+k*17,vi)));
