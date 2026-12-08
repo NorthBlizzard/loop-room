@@ -23,6 +23,9 @@ with sync_playwright() as pw:
     assert [(n['at'],n['len'],n['pitch']) for n in notes[:3]] == [(0,4,64),(4,4,64),(8,8,64)]
     assert page.evaluate('audit.song.score.bars') == 16
     page.click('#openScore')
+    assert page.locator('#scoreInstrument').input_value()=='bell'
+    page.select_option('#scoreInstrument','reed')
+    assert page.evaluate('audit.song.instrument')=='reed'
     page.select_option('#editBar','0')
     page.select_option('#editRoot','9')
     page.select_option('#editKind','minor')

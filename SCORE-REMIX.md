@@ -2,6 +2,12 @@
 
 下载本分支的 `index.html`，用支持 Web Audio 的浏览器打开，点击 **Jingle Bells Remix**。演奏途中可以点唱片加入声部、换贝斯、开推进、调整 BPM。点「曲谱」可以换歌、移调、静音原旋律，或指定小节修改和弦。MP3 是浏览器实录，一轮约 34 秒，第五小节附近换贝斯、加入琶音并启动推进。[实录](examples/jingle-remix.mp3)
 
+## 主旋律校对与音色
+
+《小星星》对照 C 大调童谣谱的完整 42 个音。房间的版本高两个半音、采用 2/4 分小节，旋律音程、起点与拍数一致。《铃儿响叮当》对照 C 调谱第五行起的副歌，共 51 个音。本版采用第三小节 C 附点四分、D 八分的节奏。测试把曲谱送入播放器并比对发给合成器的实际起音，再对离线渲染波形检查重复音之间的衰减。[小星星参考谱](https://www.music-for-music-teachers.com/support-files/twinkle-easy-c.pdf) · [铃儿响叮当参考谱](https://www.christmasmusicsongs.com/PDFjinglebellsfull/jingle-bells-key-of-C-low.pdf) · [逐音测试](tests/melody_reference.py)
+
+相邻同音现在稍早收音，下一音仍落在原定拍点。曲谱面板可以选电钢琴、钟琴、长笛或簧管四种合成音色，场景保存当前选择。这里的试音先播《小星星》前八小节，再播《铃儿响叮当》副歌前八小节，仅含主旋律。[主旋律试听](examples/melody-check.mp3)
+
 ## 连续切歌试听
 
 从开场的「Jingle Bells Remix」进入，点和弦栏的「下一首」就会在当前乐句结束时切歌。「曲谱」可以直接点名任一首。暂停中选歌会在恢复播放后继续唱到当前句尾，连续选择以最后一次为准。
