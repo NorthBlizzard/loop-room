@@ -165,7 +165,7 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
  #top {gap:5px}.knob {min-width:31px}
 }
 #scoreDialog{width:min(400px,85vw);max-height:80vh;overflow:auto;padding:22px;color:var(--ink);background:#171722;border:1px solid var(--line2);border-radius:18px}
-#scoreDialog::backdrop{background:#050610b8}#scoreDialog h2{font:italic 26px var(--serif);margin:0}
+#prog.scoreProgress{align-items:center}#prog.scoreProgress span{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}#nextSong{flex:none;margin-left:6px;padding:2px 8px;font-size:11px}#scoreDialog::backdrop{background:#050610b8}#scoreDialog h2{font:italic 26px var(--serif);margin:0}
 #scoreDialog header,#scoreDialog section{display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:14px}#scoreClose{margin-left:auto}
 #scoreDialog input[type=file]{width:100%;margin:10px 0;color:var(--mute)}#scoreEdit[hidden]{display:none}#scoreMessage{color:var(--warm)}
 </style></head><body>
@@ -202,8 +202,8 @@ button:hover{border-color:rgba(255,255,255,.4);background:rgba(255,255,255,.04)}
  </div>
 </footer>
 <dialog id="scoreDialog" aria-labelledby="scoreHeading"><header><h2 id="scoreHeading">旋律谱库</h2><button id="scoreClose" aria-label="关闭">×</button></header>
-<p id="songStatus">自由演奏</p><section><button id="demoScore">Jingle Bells</button><button id="roundScore">两只老虎</button><button hidden id="recallScore">上次导入</button></section>
-<label>导入 MusicXML 或 MIDI<input id="scoreFile" type="file" accept=".musicxml,.xml,.mid,.midi"></label><small>单旋律声部，4/4 拍，每小节一个和弦。省略和弦标记时会生成建议和弦。</small>
+<p id="songStatus">自由演奏</p><p>切歌时保留声部和速度，在下一小节对齐新曲。</p><section id="songShelf"><button hidden id="recallScore">上次导入</button></section>
+<label>导入 MusicXML 或 MIDI<input id="scoreFile" type="file" accept=".musicxml,.xml,.mid,.midi"></label><small>单旋律声部，支持 2/4、3/4、4/4、6/8，每小节一个和弦。省略和弦标记时会生成建议和弦。</small>
 <fieldset id="midiOptions" hidden><legend>MIDI 旋律轨</legend><select id="midiTrack" aria-label="旋律轨"></select> <select id="midiKey" aria-label="主音"><option value="0">C</option><option value="1">D♭</option><option value="2">D</option><option value="3">E♭</option><option value="4">E</option><option value="5">F</option><option value="6">F♯</option><option value="7">G</option><option value="8">A♭</option><option value="9">A</option><option value="10">B♭</option><option value="11">B</option></select> <select id="midiMode" aria-label="调式"><option value="major">大调</option><option value="minor">小调</option></select><button id="midiLoad">载入此轨</button></fieldset>
 <p id="scoreMessage" role="status"></p><section id="scoreEdit" hidden><label>整体移调 <select id="scoreShift"><option value="-6">-6 半音</option><option value="-5">-5 半音</option><option value="-4">-4 半音</option><option value="-3">-3 半音</option><option value="-2">-2 半音</option><option value="-1">-1 半音</option><option value="0" selected>+0 半音</option><option value="1">+1 半音</option><option value="2">+2 半音</option><option value="3">+3 半音</option><option value="4">+4 半音</option><option value="5">+5 半音</option><option value="6">+6 半音</option></select></label><label><input id="scoreMute" type="checkbox">静音原曲旋律</label><label>小节 <select id="editBar"></select></label><label>根音 <select id="editRoot"></select></label><label>和弦 <select id="editKind"></select></label><button id="applyChord">应用和弦</button><button id="exitScore">返回自由演奏</button></section></dialog>
 <div id="tip"></div><div id="toast"></div>
@@ -4176,6 +4176,16 @@ const qualities = {major:[0,4,7], minor:[0,3,7], dominant:[0,4,7,10], diminished
 const suffix = {major:'',minor:'m',dominant:'7',diminished:'dim','major-seventh':'maj7','minor-seventh':'m7'};
 const mod12 = n => (n % 12 + 12) % 12;
 function scoreError(message){throw new Error(message)}
+const METERS={
+ '4/4':{steps:16,pulse:4,anchors:[0,4,8,12,16]},
+ '3/4':{steps:12,pulse:4,anchors:[0,4,8,10,12]},
+ '6/8':{steps:12,pulse:6,anchors:[0,4,6,10,12]},
+ '2/4':{steps:8,pulse:4,anchors:[0,2,4,6,8]}
+};
+function validMeter(signature){
+ if(!Object.hasOwn(METERS,signature))scoreError('目前支持 2/4、3/4、4/4 和 6/8 拍。');
+ return signature;
+}
 function readScore(xml){
   const doc = new DOMParser().parseFromString(xml,'application/xml');
   if(doc.querySelector('parsererror') || doc.documentElement.localName!=='score-partwise')
@@ -4198,14 +4208,19 @@ function readScore(xml){
   };
   let tonic=0, minor=false, divisions=1, pendingTie=null, lastHarmony=null;
   const score={title:doc.querySelector('work-title,movement-title')?.textContent.trim().slice(0,100)||'导入旋律',
-    notes:[], chords:[],bars:measures.length};
+    notes:[], chords:[],bars:measures.length,meter:'4/4'};
   const hasHarmony=!!doc.querySelector('harmony');
   measures.forEach((measure,bar)=>{
     let position=0,startsChord=false;
     for(const e of measure.children){
       if(e.localName==='attributes'){
         divisions=number(e,'divisions',divisions);
-        if(divisions<=0 || number(e,'time > beats',4)!==4 || number(e,'time > beat-type',4)!==4)scoreError('当前演奏网格支持 4/4 拍。');
+        if(divisions<=0)scoreError('谱面 divisions 必须为正数。');
+        if(e.querySelector('time')){
+          const meter=validMeter(number(e,'time > beats')+'/'+number(e,'time > beat-type'));
+          if((bar||position)&&score.meter!==meter)scoreError('请按拍号拆分中途变拍的曲谱。');
+          score.meter=meter;
+        }
         const key=e.querySelector('key');
         if(key){
           const mode=key.querySelector('mode')?.textContent.trim()||'major';
@@ -4224,11 +4239,11 @@ function readScore(xml){
       }
       if(e.localName!=='note' && e.localName!=='forward')continue;
       const len=4*number(e,'duration')/divisions;
-      if(!Number.isInteger(len)||len<1||position+len>16)scoreError('需要可用十六分音符精确表示的音值，且每小节为四拍。');
+      if(!Number.isInteger(len)||len<1||position+len>METERS[score.meter].steps)scoreError('音值须精确落在十六分网格内，且不能超出当前小节。');
       if(e.localName==='note'&&!e.querySelector('rest')){
         const pitch=12*(number(e,'pitch > octave')+1)+chroma(e,'pitch > step','pitch > alter');
         if(pitch<0||pitch>127)scoreError('音高超出 MIDI 范围。');
-        const at=bar*16+position, stop=e.querySelector('tie[type="stop"], tied[type="stop"]');
+        const at=bar*METERS[score.meter].steps+position, stop=e.querySelector('tie[type="stop"], tied[type="stop"]');
         let note;
         if(stop){
           if(!pendingTie||pendingTie.pitch!==pitch-tonic||pendingTie.at+pendingTie.len!==at)scoreError('延音线不连续。');
@@ -4241,7 +4256,7 @@ function readScore(xml){
       }
       position+=len;
     }
-    if(position!==16)scoreError('第 '+(bar+1)+' 小节不足四拍。请把弱起和尾小节补上休止符。');
+    if(position!==METERS[score.meter].steps)scoreError('第 '+(bar+1)+' 小节不满 '+score.meter+' 拍。请把弱起和尾小节补上休止符。');
     if(hasHarmony && !lastHarmony)scoreError('请在第一小节标出起始和弦。');
     score.chords.push(lastHarmony);
   });
@@ -4254,11 +4269,12 @@ function readScore(xml){
 function inferChords(score){
   const candidates=score.minor?[[0,'minor'],[5,'minor'],[7,'minor'],[3,'major'],[8,'major'],[10,'major']]:
     [[0,'major'],[5,'major'],[7,'major'],[9,'minor'],[2,'minor'],[4,'minor']];
+  const {steps,pulse}=METERS[score.meter];
   return Array.from({length:score.bars},(_,bar)=>{
     const weights=Array(12).fill(0);
     for(const n of score.notes){
-      const start=Math.max(bar*16,n.at),end=Math.min(bar*16+16,n.at+n.len);
-      if(end>start)weights[mod12(n.pitch)]+=end-start+(start%16===0?3:start%8===0?1:0);
+      const start=Math.max(bar*steps,n.at),end=Math.min((bar+1)*steps,n.at+n.len);
+      if(end>start)weights[mod12(n.pitch)]+=end-start+(start%steps===0?3:start%pulse===0?1:0);
     }
     let best=-Infinity,winner;
     for(const [root,kind] of candidates){
@@ -4384,16 +4400,54 @@ function makeLoop(fi,seed,vi){
  const variantRng=rng(seed*7919+fi*104729);
  vi=vi??Math.floor(variantRng()*vars.length);const v=vars[vi%vars.length];
  const steps=v.g(R);
- return {id:UID++,fi,seed,vi:vi%vars.length,name:v.n,adj:ADJ[seed%ADJ.length],steps,L:steps.length,preset:v.p||FAM[fi].id,
-  tags:{family:FAM[fi].id,pattern:v.n,preset:v.p||FAM[fi].id,bars:steps.length/16,
-   hitsPerBar:steps.filter(Boolean).length*16/steps.length,
-   strikesPerBar:steps.reduce((n,e)=>n+(e?(e.r||1):0),0)*16/steps.length,
-   onDownbeat:!!steps[0]},generatorVersion:1,
+ const loop={id:UID++,fi,seed,vi:vi%vars.length,name:v.n,adj:ADJ[seed%ADJ.length],baseSteps:steps,steps,L:steps.length,preset:v.p||FAM[fi].id,
+  tags:{family:FAM[fi].id,pattern:v.n,preset:v.p||FAM[fi].id,bars:steps.length/16},generatorVersion:1,
   tone:R(),dir:pick(R,['up','down','updown','rand']),oct:0,vol:[.9,.7,.5,.55,.8,.55,.5,.55,.6][fi],muted:false,solo:false,flash:new Float32Array(steps.length)};
+ adaptLoop(loop);return loop;
+}
+
+// Project the original four beats each time. Returning to 4/4 restores the seed's original pattern.
+function adaptLoop(loop){
+ const meter=roomMeter(),size=meter.steps,src=loop.baseSteps,bars=src.length/16;
+ const out=Array(bars*size).fill(null),priority=Array(out.length).fill(-Infinity);
+ function position(tick){
+  const bar=Math.floor(tick/16),local=tick%16,beat=Math.floor(local/4),anchors=meter.anchors;
+  return bar*size+anchors[beat]+Math.floor((anchors[beat+1]-anchors[beat])*(local%4)/4);
+ }
+ for(let i=0;i<src.length;i++){
+  const e=src[i];if(!e)continue;
+  let at=position(i);
+  const beat=i%16;
+  // An eighth-note ostinato lands on the six eighths of the compound bar.
+  if(song.score?.meter==='6/8' && beat%2===0)at-=at%2;
+  // Place the two original backbeats on the waltz's lighter beats, or the compound bar's second pulse.
+  if(loop.fi===1 && (beat===4||beat===12)){
+   const backbeat={'3/4':beat===4?4:8,'6/8':6,'2/4':4}[song.score?.meter];
+   if(backbeat!==undefined)at=Math.floor(i/16)*size+backbeat;
+  }
+  const rank=(beat%4===0?4:beat%2===0?2:0)+e.v;
+  if(rank<=priority[at])continue;
+  priority[at]=rank;out[at]={...e};
+  if(e.len)out[at].len=Math.max(1,position(i+e.len)-position(i));
+ }
+ if(song.score && loop.fi>=4){
+  // Retune sustained accompaniment on the following downbeat.
+  for(let i=0;i<out.length;i++){
+   const e=out[i],remaining=size-i%size;
+   if(!e?.len||e.len<=remaining)continue;
+   const next=i+remaining;
+   if(next<out.length&&!out[next])out[next]={...e,len:e.len-remaining};
+   e.len=remaining;
+  }
+ }
+ let count=0,strikes=0;
+ loop.order=out.map(e=>{if(!e)return 0;strikes+=e.r||1;return count++});
+ loop.steps=out;loop.L=out.length;loop.flash.fill(0);
+ Object.assign(loop.tags,{hitsPerBar:count/bars,strikesPerBar:strikes/bars,onDownbeat:!!out[0]});
 }
 
 /* ================= 3. 音频引擎 ================= */
-const A={ready:false};const T={step:0,ops:new Map(),playing:false,brk:false,pendingBreak:null,build:null,bridgeStart:null,deferredBpm:null,auto:false,lastAutoBar:-1};
+const A={ready:false};const T={step:0,bar:0,barStart:0,nextBar:0,ops:new Map(),playing:false,brk:false,pendingBreak:null,build:null,bridgeStart:null,deferredBpm:null,auto:false,lastAutoBar:-1};
 let layers=[];
 const REV=[0,.12,.04,.2,0,.32,.3,.32,.55],DLY=[0,0,.04,.1,0,.06,.32,.22,.25];
 function initAudio(){
@@ -4462,8 +4516,8 @@ function makeVoice(l){
   else syn=new Tone.Synth({oscillator:{type:p==='chip'?'square':p==='glass'?'sine':'triangle'},envelope:env(.002,p==='glass'?.4:.18,0,.2)});
   if(p==='chip')syn.volume.value=-18;else if(p!=='bell')syn.volume.value=-8;
   into(syn,new Tone.Filter({frequency:2600+t*3000,type:'lowpass'}));
-  const order=[];let k=0;l.steps.forEach((e,i)=>order[i]=e?k++:0);
-  play=(e,tm,c,i,sx)=>{const list=[0,1,2,3,4,5,6,7].map(j=>ct(c,j,4)+12*l.oct),n=list.length;let j=order[i];
+
+  play=(e,tm,c,i,sx)=>{const list=[0,1,2,3,4,5,6,7].map(j=>ct(c,j,4)+12*l.oct),n=list.length;let j=l.order[i];
    const idx=l.dir==='up'?j%n:l.dir==='down'?n-1-j%n:l.dir==='updown'?[...Array(n).keys(),...[...Array(n-2).keys()].map(x=>n-2-x)][j%(2*n-2)]:(j*5+l.seed)%n;
    syn.triggerAttackRelease(midi(list[idx]),sx*1.5,tm,e.v)}}
  else if(f==='lead'){
@@ -4483,7 +4537,7 @@ function makeVoice(l){
    play=(e,tm,c,i,sx)=>syn.triggerAttackRelease(e.len*sx*.9,tm,e.v)}
   else{const sw=p==='swell';syn=poly({type:sw?'sine':'fattriangle',count:3,spread:30},env(sw?2.6:1.8,1,.9,2.8),sw?-12:-10);const fl=new Tone.Filter(sw?3000:700,'lowpass');
    lfo=N(new Tone.LFO(.05,400,1400).start());if(!sw)lfo.connect(fl.frequency);into(syn,fl);
-   play=(e,tm,c,i,sx)=>{const ns=sw?[sn(0,5),sn(4,5),sn(2,6)]:[sn(0,2),sn(4,2),sn(0,3)];syn.triggerAttackRelease(ns.map(x=>midi(x+12*l.oct)),e.len*sx*.85,tm,e.v)}}
+   play=(e,tm,c,i,sx)=>{const ns=c.intervals?(sw?[ct(c,0,4),ct(c,1,4),ct(c,2,4)]:[ct(c,0,2),ct(c,2,2),ct(c,0,3)]):sw?[sn(0,5),sn(4,5),sn(2,6)]:[sn(0,2),sn(4,2),sn(0,3)];syn.triggerAttackRelease(ns.map(x=>midi(x+12*l.oct)),e.len*sx*.85,tm,e.v)}}
  }
  // Every voice node has already been registered by into() or N().
  return {out,play,dispose(at){out.gain.rampTo(0,.016,at);try{syn.releaseAll?.(at+.016)}catch(_){}setTimeout(()=>nodes.forEach(n=>{try{n.dispose()}catch(_){}}),2500)}};
@@ -4493,28 +4547,35 @@ function audible(l){if(l.muted||!l.live)return false;if(layers.some(x=>x.live&&x
 function applyGains(ramp=.06,at){if(!A.ready)return;for(const l of layers)if(l.voice){const g=audible(l)?l.vol*l.vol*1.1:0;l.voice.out.gain.rampTo(g,ramp,at)}}
 /* ---- 节拍循环 ---- */
 function tick(time){
- const step=T.step,s16=step%16,bar=step>>4,sx=Tone.Time('16n').toSeconds();
- if(s16===0)barStart(time,bar);
+ const step=T.step,sx=Tone.Time('16n').toSeconds();
+ if(step===T.nextBar){
+  if(step)T.bar++;
+  T.barStart=step;
+  barStart(time,T.bar);
+  T.nextBar=step+roomMeter().steps;
+ }
+ const bar=T.bar,s16=step-T.barStart;
  const c=chordAt(bar);
  soundSong(step,time);
-  playLanding(step,time,c,sx);
+ playLanding(step,time,c,sx);
  for(const l of layers){if(!l.live||!l.voice)continue;const i=((step-l.start)%l.L+l.L)%l.L,e=l.steps[i];
   if(e&&audible(l)){l.voice.play(e,time,c,i,sx);Tone.Draw.schedule(()=>VIS.hit(l,i,e),time)}}
- if(T.build&&bar>=T.build.bar&&bar<T.build.bar+2){const k=(bar-T.build.bar)*16+s16,every=k<16?4:k<24?2:1;
+ if(T.build&&bar>=T.build.bar&&bar<T.build.bar+2){const n=roomMeter().steps;
+  const k=(bar-T.build.bar)*n+s16,every=k<n?4:k<1.5*n?2:1;
   // Schedule only the current subdivision. Tempo changes cannot detach the riser from the roll.
-  const progress=Math.min(1,(k+1)/32),hp=Math.max(20,UI.padHP);
+  const progress=Math.min(1,(k+1)/(2*n)),hp=Math.max(20,UI.padHP);
   A.hp.frequency.rampTo(hp*Math.pow(1600/hp,progress),sx*.88,time);
   A.rG.gain.rampTo(.32*progress,sx*.88,time);
   A.rF.frequency.rampTo(250*Math.pow(28,progress),sx*.88,time);
-  if(k%every===0){const r=k>=28?2:1;for(let q=0;q<r;q++)A.roll.triggerAttackRelease(.05,time+q*sx/2,.25+.7*k/32)}}
+  if(k%every===0){const r=k>=1.75*n?2:1;for(let q=0;q<r;q++)A.roll.triggerAttackRelease(.05,time+q*sx/2,.25+.7*k/32)}}
  Tone.Draw.schedule(()=>onStep(step,bar,s16,c),time);
  T.step++;
 }
 function barStart(time,bar){
  const landing=T.build&&bar===T.build.bar+2;
- if(landing){T.build=null;T.bridgeStart=bar*16}
+ if(landing){T.build=null;T.bridgeStart=bar}
  if(T.build&&bar===T.build.bar+1)T.build.cut=true;
- if(T.bridgeStart!==null&&bar*16-T.bridgeStart>=32){
+ if(T.bridgeStart!==null&&bar-T.bridgeStart>=2){
   T.bridgeStart=null;
   if(T.deferredBpm!==null){setTempo(T.deferredBpm,time);T.deferredBpm=null}
  }
@@ -4527,11 +4588,11 @@ function barStart(time,bar){
 // Unkeyed edits retain their insertion order. A new edit to the same key supersedes its predecessor.
 function queue(fn,key=Symbol()){
  T.ops.delete(key);
- if(T.playing||T.ops.size)T.ops.set(key,fn);
- else fn(Tone.now(),T.step>>4)
+ if(T.playing||T.step>0||T.ops.size)T.ops.set(key,fn);
+ else fn(Tone.now(),T.bar)
 }
 function addLayer(l){l.live=false;layers.push(l);if(A.ready)l.voice=makeVoice(l);VIS.addRing(l);
- queue((tm,bar)=>{l.live=true;l.start=bar*16;if(!T.playing)applyGains(.018,tm)});UI.layers();UI.cards();return l}
+ queue((tm,bar)=>{l.live=true;l.start=T.barStart;if(!T.playing)applyGains(.018,tm)});UI.layers();UI.cards();return l}
 function clearSwap(l){
  if(!l.pendingLoop)return;
  l.pendingLoop.voice?.dispose(Tone.now());l.pendingLoop=null;T.ops.delete('swap:'+l.id)
@@ -4551,8 +4612,9 @@ function replaceLayer(old,next){
  old.pendingLoop=next;
  queue((tm,bar)=>{
   const index=layers.indexOf(old);if(index<0)return;
+  adaptLoop(next);
   old.pendingLoop=null;
-  Object.assign(next,{vol:old.vol,oct:old.oct,muted:old.muted,solo:old.solo,live:true,start:bar*16});
+  Object.assign(next,{vol:old.vol,oct:old.oct,muted:old.muted,solo:old.solo,live:true,start:T.barStart});
   old.live=false;old.voice?.dispose(tm);VIS.removeRing(old);
   layers[index]=next;VIS.addRing(next);
   if(A.ready&&!next.voice)next.voice=makeVoice(next);
@@ -4595,7 +4657,7 @@ function dropAt(tm){
 }
 function playLanding(step,time,chord,sx){
  if(T.bridgeStart===null||T.brk)return;
- const k=step-T.bridgeStart;
+ const k=(T.bar-T.bridgeStart)*16+Math.floor((step-T.barStart)*16/roomMeter().steps);
  if(k<0||k>=32)return;
  // First beat locked to the incoming kick; a thinning upper-percussion pickup spans the seam.
  const kick=k===0;
@@ -4705,7 +4767,7 @@ const circ=(()=>{const a=[];for(let i=0;i<=256;i++){const t=i/256*Math.PI*2;a.pu
 VIS.addRing=l=>{
  const col=new THREE.Color(FAM[l.fi].c),grp=new THREE.Group(),[tx,tz]=TILT[l.fi];grp.rotation.set(tx+(l.tone-.5)*.12,l.tone*6.28,tz+(l.tone-.5)*.1);
  const line=new THREE.LineLoop(circ,new THREE.LineBasicMaterial({color:col,transparent:true,opacity:0,blending:THREE.AdditiveBlending,depthWrite:false}));
- const beads=new THREE.InstancedMesh(beadGeo,new THREE.MeshBasicMaterial({toneMapped:false}),l.L);beads.frustumCulled=false;
+ const beads=new THREE.InstancedMesh(beadGeo,new THREE.MeshBasicMaterial({toneMapped:false}),l.baseSteps.length);beads.count=l.L;beads.frustumCulled=false;
  const comet=new THREE.Mesh(cometGeo,new THREE.MeshBasicMaterial({color:col.clone().multiplyScalar(2.2),toneMapped:false}));comet.scale.setScalar(.075);
  const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:GLOW,color:col,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,opacity:.9}));glow.scale.setScalar(.7);comet.add(glow);glow.scale.setScalar(9);
  const TN=60,tg=new THREE.BufferGeometry();tg.setAttribute('position',new THREE.BufferAttribute(new Float32Array(TN*3),3));const tc=new Float32Array(TN*3);for(let i=0;i<TN;i++){const k=Math.pow(1-i/TN,2)*1.6;tc.set([col.r*k,col.g*k,col.b*k],i*3)}tg.setAttribute('color',new THREE.BufferAttribute(tc,3));
@@ -4764,7 +4826,7 @@ function frame(){
  const dt=Math.min(.05,clock.getDelta()),t=clock.elapsedTime;
  const pos=T.playing&&A.ready?Tone.Transport.getTicksAtTime(Tone.immediate())/(Tone.Transport.PPQ/4):T.step;
  // 推进期的张力
- let bp=0;if(T.build&&A.ready)bp=Math.max(0,Math.min(1,(pos-T.build.bar*16)/32));
+ let bp=0;if(T.build&&A.ready)bp=Math.max(0,Math.min(1,(T.bar-T.build.bar+(pos-T.barStart)/roomMeter().steps)/2));
  controls.autoRotateSpeed+=((.35+bp*7)-controls.autoRotateSpeed)*.05;
  VIS.fovKick*=.93;camera.fov=42-bp*9+VIS.fovKick*14;camera.updateProjectionMatrix();
  bloom.strength=.68+bp*.8+UI.space*.35;bloom.radius=.42+UI.space*.25;
@@ -4805,7 +4867,7 @@ function glyph(cvs,l,{phase=null,big=false}={}){const s=cvs.clientWidth||30;if(c
  const c=FAM[l.fi].c,R=s*.4,m=s/2;g.strokeStyle=c+'44';g.lineWidth=1;g.beginPath();g.arc(m,m,R,0,7);g.stroke();
  for(let i=0;i<l.L;i++){const e=l.steps[i],a=i/l.L*Math.PI*2-Math.PI/2,f=l.flash?.[i]||0;g.fillStyle=e?c:'#ffffff22';g.globalAlpha=e?.55+.45*e.v+f:1;g.beginPath();g.arc(m+Math.cos(a)*R,m+Math.sin(a)*R,(e?(big?3.2:1.8)*(.7+.5*e.v):big?1.2:.7)+f*(big?3:1.6),0,7);g.fill()}
  g.globalAlpha=1;if(phase!==null){const a=phase*Math.PI*2-Math.PI/2;g.strokeStyle='#fff';g.globalAlpha=.6;g.beginPath();g.moveTo(m,m);g.lineTo(m+Math.cos(a)*R*1.12,m+Math.sin(a)*R*1.12);g.stroke();g.globalAlpha=1}
- if(big){g.fillStyle=c;g.font='600 11px ui-monospace,monospace';g.textAlign='center';g.fillText(l.L/16+' 小节',m,m+4)}}
+ if(big){g.fillStyle=c;g.font='600 11px ui-monospace,monospace';g.textAlign='center';g.fillText(l.tags.bars+' 小节',m,m+4)}}
 UI.flashRow=()=>{};
 UI.layers=()=>{
  const box=$('layerList');box.replaceChildren();UI.rows.clear();const list=[...layers].sort((a,b)=>a.fi-b.fi||a.id-b.id);$('lcount').textContent=layers.filter(l=>!l.leaving).length;
@@ -4855,21 +4917,28 @@ addEventListener('dragover',e=>{e.preventDefault();$('dropHint').classList.add('
 addEventListener('dragleave',e=>{if(!e.relatedTarget)$('dropHint').classList.remove('show')});
 addEventListener('drop',e=>{e.preventDefault();$('dropHint').classList.remove('show');try{const [fi,seed,vi]=JSON.parse(e.dataTransfer.getData('text/plain'));putIn(makeLoop(fi,seed,vi))}catch(_){}});
 // —— 和声条 ——
-UI.harmony=()=>{const bar=T.step>>4,c=chordAt(Math.max(0,(T.playing?T.step-1:T.step)>>4)),cur=((Math.max(0,(T.playing?T.step-1:T.step)>>4)-H.startBar)%H.prog.length+H.prog.length)%H.prog.length;
+UI.harmony=()=>{const bar=T.bar,c=chordAt(bar),cur=((bar-H.startBar)%H.prog.length+H.prog.length)%H.prog.length;
  const cn=$('chordNow');cn.textContent=c.name;cn.style.color='#'+chordCol[1].getHexString();
  const pr=$('prog');pr.replaceChildren();
  $('moods').hidden=!!song.score;$('moods').style.display=song.score?'none':'';
- if(song.score){const pos=scoreBar(Math.max(0,(T.playing?T.step-1:T.step)>>4));pr.textContent=song.score.title+' · '+(pos+1)+' / '+song.score.bars;return}
+ pr.classList.toggle('scoreProgress',!!song.score);
+ if(song.score){const pos=scoreBar(bar),label=document.createElement('span');
+  label.textContent=song.score.title+' · '+song.score.meter+' · '+(pos+1)+' / '+song.score.bars;
+  label.title=label.textContent;pr.append(label);
+  pr.append(nextSongButton);return}
  H.prog.forEach((d,i)=>{const b=document.createElement('button');b.className='slot'+(i===cur?' cur':'');b.textContent=makeChord(d).roman;b.title='点击换和弦 · 右键删除';
   b.onclick=()=>{H.prog[i]=(d+1)%7;UI.harmony()};b.oncontextmenu=e=>{e.preventDefault();if(H.prog.length>2){H.prog.splice(i,1);UI.harmony()}};pr.append(b)});
  if(H.prog.length<8){const a=document.createElement('button');a.className='slot add';a.textContent='+';a.title='追加一个和弦';a.onclick=()=>{H.prog.push((H.prog.at(-1)+3)%7);UI.harmony()};pr.append(a)}
  const ms=$('moods');
  if(!ms.children.length)MOODS.forEach((m,i)=>{const b=document.createElement('button');b.textContent=m.name;b.title=NOTE[m.key]+' '+m.mode+' · '+m.bpm+' BPM';b.onclick=()=>{setMood(i);if(T.playing)toast('下一小节转入「'+m.name+'」')};ms.append(b)});
  Array.from(ms.children).forEach((b,i)=>{b.className='mood'+(i===H.mood?' on':'')+(i===H.queued?' q':'');b.setAttribute('aria-pressed',String(i===H.mood))})};
-function onStep(step,bar,s16,c){const bs=$('beats').children;for(let k=0;k<4;k++)bs[k].classList.toggle('on',k===(s16>>2));if(s16===0){VIS.chord(c);UI.harmony();UI.scenes()}}
+function onStep(step,bar,s16,c){const bs=$('beats').children,{steps,pulse}=roomMeter();
+ for(let k=0;k<bs.length;k++){bs[k].style.display=k<steps/pulse?'':'none';bs[k].classList.toggle('on',k===Math.floor(s16/pulse))}
+ if(s16===0){VIS.chord(c);UI.harmony();UI.scenes()}}
 const DEMO_XML="<score-partwise version=\"4.0\">\n  <work>\n    <work-title>Jingle Bells · 副歌</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>2</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>F</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>dominant</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>dominant</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"9\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"10\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"11\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"12\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"13\">\n      <harmony>\n        <root>\n          <root-step>F</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"14\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"15\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>dominant</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"16\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n";
 const ROUND_XML="<score-partwise version=\"4.0\">\n  <work>\n    <work-title>Frère Jacques · 两只老虎</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>2</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>";
 const song={score:null,anchor:0,shift:0,events:new Map(),muted:false};
+function roomMeter(){return METERS[song.score?.meter||'4/4']}
 function scoreTonic(){return song.score.tonic+song.shift}
 function scoreBar(bar){return ((bar-song.anchor)%song.score.bars+song.score.bars)%song.score.bars}
 function scoreChord(bar){
@@ -4907,10 +4976,20 @@ $('applyChord').onclick=()=>{
 };
 function loadSong(score,shift=0,muted=false){
   queue((time,bar)=>{
+    lastPick=score?.libraryIndex??-1;
     A.songVoice?.triggerRelease(time);
     Object.assign(song,{score,anchor:bar,shift,muted,releaseStep:null,events:new Map(score?.notes.map(n=>[n.at,n])||[])});
+    for(const layer of layers){
+      adaptLoop(layer);layer.start=T.barStart;
+      const ring=VIS.rings.get(layer);if(ring)ring.beads.count=layer.L;
+      if(layer.voice&&layer.fi>=4){
+        layer.voice.dispose(time);layer.voice=makeVoice(layer);
+      }
+    }
+    if(A.ready)applyGains(.018,time);
+    UI.cards();UI.inspect();
     $('scoreShift').value=String(shift);$('scoreMute').checked=muted;
-    $('songStatus').textContent=score?score.title+' · '+score.bars+' 小节 · '+(score.edited?'已编辑和弦':score.inferred?'建议和弦':'谱面和弦'):'自由演奏';
+    $('songStatus').textContent=score?score.title+' · '+score.meter+' · '+score.bars+' 小节 · '+(score.edited?'已编辑和弦':score.inferred?'建议和弦':'谱面和弦'):'自由演奏';
     $('scoreEdit').hidden=!score;fillChordEditor(0);
     UI.harmony();
   },'score');
@@ -4922,7 +5001,7 @@ function soundSong(step,time){
     song.releaseStep=null;
     if(song.muted || layers.some(l=>l.live&&l.solo))return;
   }
-  const n=song.events.get(scoreBar(step>>4)*16+step%16);
+  const n=song.events.get(scoreBar(T.bar)*roomMeter().steps+step-T.barStart);
   if(n){song.heldPitch=n.pitch;A.songVoice.triggerAttack(midi(n.pitch+scoreTonic()),time,.76);song.releaseStep=step+n.len}
 }
 function changeScoreKey(value){
@@ -4931,32 +5010,49 @@ function changeScoreKey(value){
       A.songVoice.triggerAttack(midi(song.heldPitch+scoreTonic()),time,.76);
     fillChordEditor(Number($('editBar').value));UI.harmony()}},'scoreKey');
 }
-function tryScore(xml,remember){
+function tryScore(xml,remember,libraryIndex=-1){
   try{
-    const score=readScore(xml);
+    const score=readScore(xml);score.libraryIndex=libraryIndex;
     if(remember){try{localStorage.setItem('loop-room.score.xml',xml)}catch{toast('浏览器无法保存谱面，本次仍可演奏')}}
     loadSong(score);
     $('scoreDialog').close();
-    toast(score.title+(T.playing?' · 下一小节进入':' · 已载入'));
+    toast(score.title+(T.playing?' · 下一小节切入':T.step?' · 恢复播放后在下一小节切入':' · 已载入'));
   }catch(error){$('scoreMessage').textContent=error.message}
 }
 $('openScore').onclick=()=>{
   $('scoreMessage').textContent='';$('midiOptions').hidden=true;
   try{$('recallScore').hidden=!localStorage.getItem('loop-room.score.xml')}catch{$('recallScore').hidden=true}
-  if(song.score)fillChordEditor(scoreBar(T.step>>4));
+  if(song.score)fillChordEditor(scoreBar(T.bar));
   $('scoreDialog').showModal();
 };
 $('scoreClose').onclick=()=>$('scoreDialog').close();
-$('demoScore').onclick=()=>tryScore(DEMO_XML,false);
-$('roundScore').onclick=()=>tryScore(ROUND_XML,false);
+const repertoire=[
+  {id:"demoScore",name:"Jingle Bells",meter:"4/4",xml:DEMO_XML},
+  {id:"minuetScore",name:"G 大调小步舞曲",meter:"3/4",xml:"<score-partwise version=\"4.0\">\n  <work>\n    <work-title>G 大调小步舞曲 · 主题</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>1</fifths>\n        </key>\n        <time>\n          <beats>3</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>12</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n"},
+  {id:"silentScore",name:"平安夜",meter:"6/8",xml:"<score-partwise version=\"4.0\">\n  <work>\n    <work-title>平安夜 · 主题</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>0</fifths>\n        </key>\n        <time>\n          <beats>6</beats>\n          <beat-type>8</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>F</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>F</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <octave>5</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>C</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n"},
+  {id:"twinkleScore",name:"小星星",meter:"2/4",xml:"<score-partwise version=\"4.0\">\n  <work>\n    <work-title>小星星</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>4</divisions>\n        <key>\n          <fifths>2</fifths>\n        </key>\n        <time>\n          <beats>2</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>A</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"9\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"10\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"11\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"12\">\n      <harmony>\n        <root>\n          <root-step>A</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"13\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"14\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"15\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"16\">\n      <harmony>\n        <root>\n          <root-step>A</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"17\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"18\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"19\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"20\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n    <measure number=\"21\">\n      <harmony>\n        <root>\n          <root-step>G</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"22\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"23\">\n      <harmony>\n        <root>\n          <root-step>A</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"24\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>major</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>8</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n"},
+  {id:"minorRoundScore",name:"两只老虎 · 小调",meter:"4/4",xml:"<score-partwise version=\"4.0\">\n  <work>\n    <work-title>两只老虎 · D 小调轮唱主题</work-title>\n  </work>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>Melody</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>2</divisions>\n        <key>\n          <fifths>-1</fifths>\n          <mode>minor</mode>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"5\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <alter>-1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"6\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <alter>-1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>G</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"7\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n    <measure number=\"8\">\n      <harmony>\n        <root>\n          <root-step>D</root-step>\n        </root>\n        <kind>minor</kind>\n      </harmony>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>D</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n"},
+  {id:"folksScore",name:"故乡的亲人",meter:"4/4",xml:"<score-partwise version=\"4.0\">\n  <work>\n    <work-title>Old Folks at Home · Tema 1–4</work-title>\n  </work>\n  <identification>\n    <rights>Source transcription © 2009 Louie van Bommel, Mutopia Project. This adapted melody excerpt is licensed CC BY-SA 3.0. https://creativecommons.org/licenses/by-sa/3.0/</rights>\n    <source>https://www.mutopiaproject.org/ftp/FosterSC/oldfolks/oldfolks.ly</source>\n  </identification>\n  <part-list>\n    <score-part id=\"P1\">\n      <part-name>TemaMainVoice (upper notes)</part-name>\n    </score-part>\n  </part-list>\n  <part id=\"P1\">\n    <measure number=\"1\">\n      <attributes>\n        <divisions>2</divisions>\n        <key>\n          <fifths>3</fifths>\n        </key>\n        <time>\n          <beats>4</beats>\n          <beat-type>4</beat-type>\n        </time>\n      </attributes>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n    </measure>\n    <measure number=\"2\">\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>F</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>1</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>3</duration>\n      </note>\n    </measure>\n    <measure number=\"3\">\n      <note>\n        <pitch>\n          <step>E</step>\n          <octave>4</octave>\n        </pitch>\n        <duration>4</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>C</step>\n          <alter>1</alter>\n          <octave>4</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n      <note>\n        <pitch>\n          <step>A</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>2</duration>\n      </note>\n    </measure>\n    <measure number=\"4\">\n      <note>\n        <pitch>\n          <step>B</step>\n          <octave>3</octave>\n        </pitch>\n        <duration>6</duration>\n      </note>\n      <note>\n        <rest />\n        <duration>2</duration>\n      </note>\n    </measure>\n  </part>\n</score-partwise>\n"},
+  {id:"roundScore",name:"两只老虎",meter:"4/4",xml:ROUND_XML}
+];
+let lastPick=-1;
+function selectTune(i){lastPick=i;tryScore(repertoire[i].xml,false,i)}
+for(const [i,tune] of repertoire.entries()){
+  const b=document.createElement('button');b.id=tune.id;b.textContent=tune.name+' · '+tune.meter;
+  b.onclick=()=>selectTune(i);$('songShelf').insertBefore(b,$('recallScore'));
+}
+const nextSongButton=document.createElement('button');
+nextSongButton.id='nextSong';nextSongButton.textContent='下一首';
+nextSongButton.onclick=()=>selectTune((lastPick+1)%repertoire.length);
 $('recallScore').onclick=()=>{try{tryScore(localStorage.getItem('loop-room.score.xml'),false)}catch(e){$('scoreMessage').textContent=e.message}};
-let importedMidi;
+let importedMidi,midiMeter='4/4';
 function chooseMidi(buffer){
   const view=new DataView(buffer);
   if(view.byteLength<14||view.getUint32(0)!==0x4d546864||view.getUint16(8)>1||
      !view.getUint16(12)||(view.getUint16(12)&0x8000))scoreError('支持 PPQ 时钟的标准 MIDI 文件（类型 0 或 1）。');
   const parsed=new Midi(buffer);
-  if(parsed.header.timeSignatures.some(s=>s.timeSignature.join('/')!=='4/4'))scoreError('请选择 4/4 拍的 MIDI。');
+  midiMeter=validMeter(parsed.header.timeSignatures.find(s=>s.ticks===0)?.timeSignature.join('/')||'4/4');
+  if(parsed.header.timeSignatures.some(s=>s.timeSignature.join('/')!==midiMeter))scoreError('请按拍号拆分中途变拍的 MIDI。');
   const keys=parsed.header.keySignatures;
   if(keys.some(k=>k.ticks && (k.key!==keys[0].key||k.scale!==keys[0].scale)))scoreError('请按调性拆分转调 MIDI。');
   const tracks=$('midiTrack');tracks.replaceChildren();
@@ -4975,11 +5071,12 @@ function midiScoreXml(){
   const track=importedMidi.tracks[Number($('midiTrack').value)], ppq=importedMidi.header.ppq;
   const notes=track.notes, minor=$('midiMode').value==='minor',tonic=Number($('midiKey').value);
   const fifths=Array.from({length:15},(_,i)=>i-7).sort((a,b)=>Math.abs(a)-Math.abs(b)).find(f=>mod12(f*7+(minor?9:0))===tonic);
+  const steps=METERS[midiMeter].steps,[beats,unit]=midiMeter.split('/');
   let cursor=0,bars=[];
   const pitchNames=['C','C','D','D','E','F','F','G','G','A','A','B'];
   function append(length,pitch){
     while(length){
-      const bar=Math.floor(cursor/16),count=Math.min(length,16-cursor%16);
+      const bar=Math.floor(cursor/steps),count=Math.min(length,steps-cursor%steps);
       if(bar>=256)scoreError('MIDI 旋律超过 256 小节。');
       const note=pitch===null?'<rest/>':'<pitch><step>'+pitchNames[pitch%12]+'</step><alter>'+([1,3,6,8,10].includes(pitch%12)?1:0)+'</alter><octave>'+(Math.floor(pitch/12)-1)+'</octave></pitch>';
       const tie=pitch===null?'':(continuing?'<tie type="stop"/>':'')+(length>count?'<tie type="start"/>':'');
@@ -4994,10 +5091,10 @@ function midiScoreXml(){
     if(at<cursor)scoreError('所选轨道有重叠音符，请选择单音旋律轨。');
     append(at-cursor,null);continuing=false;append(len,note.midi);
   }
-  append((16-cursor%16)%16,null);
+  append((steps-cursor%steps)%steps,null);
   const safe=document.createElement('span');safe.textContent=track.name||'MIDI 旋律';
   return '<score-partwise><work><work-title>'+safe.innerHTML+'</work-title></work><part>'+
-    bars.map((b,i)=>'<measure>'+(i?'':'<attributes><divisions>4</divisions><key><fifths>'+fifths+'</fifths><mode>'+(minor?'minor':'major')+'</mode></key></attributes>')+b+'</measure>').join('')+'</part></score-partwise>';
+    bars.map((b,i)=>'<measure>'+(i?'':'<attributes><divisions>4</divisions><key><fifths>'+fifths+'</fifths><mode>'+(minor?'minor':'major')+'</mode></key><time><beats>'+beats+'</beats><beat-type>'+unit+'</beat-type></time></attributes>')+b+'</measure>').join('')+'</part></score-partwise>';
 }
 $('midiLoad').onclick=()=>{try{tryScore(midiScoreXml(),true)}catch(e){$('scoreMessage').textContent=e.message}};
 
@@ -5101,7 +5198,7 @@ async function togglePlay(){
 }
 $('play').onclick=togglePlay;
 $('go').onclick=togglePlay;
-$('startJingle').onclick=()=>{loadSong(readScore(DEMO_XML));$('bpmOut').value=112;$('swingOut').value=0;togglePlay()};
+$('startJingle').onclick=()=>{loadSong({...readScore(DEMO_XML),libraryIndex:0});$('bpmOut').value=112;$('swingOut').value=0;togglePlay()};
 $('build').onclick=()=>T.playing?startBuild():toast('先开始演奏');$('brk').onclick=toggleBreak;
 $('auto').onclick=()=>{T.auto=!T.auto;$('auto').classList.toggle('on',T.auto);toast(T.auto?'自动漫游开启 · 每 8 小节星环会自己演化':'自动漫游关闭')};
 function dice(){const cnt=FAM.map((_,f)=>layers.filter(l=>l.fi===f&&!l.leaving).length),min=Math.min(...cnt),opts=FAM.map((_,f)=>f).filter(f=>cnt[f]===min),fi=pick(Math.random,opts);
