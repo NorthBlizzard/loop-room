@@ -47,12 +47,14 @@ with sync_playwright() as pw:
     page.wait_for_function('lab.T.step-lab.T.barStart>2 && lab.T.step-lab.T.barStart<10')
     page.click('#play')
     page.wait_for_function('!lab.T.playing')
-    boundary=page.evaluate('lab.T.nextBar')
+    boundary=page.evaluate('lab.T.barStart+(4-(lab.T.bar-lab.song.anchor)%4)*16')
     for song in ['silentScore','twinkleScore']:
         page.click('#openScore');page.click('#'+song)
     assert page.evaluate('lab.song.score.meter')=='4/4'
+    assert '小星星' in page.locator('#switchStatus').inner_text()
     page.click('#play');page.wait_for_function("lab.song.score.meter==='2/4'")
     assert page.evaluate('lab.T.barStart')==boundary
+    assert page.locator('#switchStatus').is_hidden()
     # MIDI has no filename-based meter heuristic. Read its 6/8 meta event.
     page.click('#openScore')
     page.set_input_files('#scoreFile',{'name':'meter.mid','mimeType':'audio/midi','buffer':
